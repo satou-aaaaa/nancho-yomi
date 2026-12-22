@@ -19,7 +19,7 @@ const check = (name, ok, detail = "") => results.push({ name, ok: !!ok, detail: 
 const firstClose = async (q) => { if (await q.locator("#howto[open]").count()) await q.click("#howto-ok"); if (await q.evaluate(() => !!(window.Core && Core.coach && Core.coach.active()))) { await q.evaluate(() => { Core.coach.leave(); scrollTo(0, 0); }); await q.waitForTimeout(100); } }; // はじめての練習の吹き出しをやめてホームへ（sync-template の migrateFirstQa が足した）
 const G = createRequire(import.meta.url)(path.join(root, "data.js"));
 
-const PINS = "riyu:0:0.1,takai:2:1.0,n35t:2.1:1.2.0,ido:1:1.4.3,r43t:2.1,sa:1:3.4.1,shubun:2:1.0.2,n40t:2.0:0.3.4;n35b:3.0:3.1,n40b:1.1:4.0,katamuki:2:3.2.0,n30t:2.0:4.3.1,r30g:1.1,n50g:3.0:1.3.0,sa:2:2.3.1,r43t:3.1;n30b:0.1:0.4,riyu:2:0.1,n35g:0.1:1.0.3,katamuki:1:3.0.2,r30g:2.1,r35t:3.0,r40b:3.0,shubun:1:3.1.0"; // 過去の日の問題の印（変わったら過去の日の問題が変わった印。種類・言い方は足すだけでも変わる）
+const PINS = "riyu:0:0.1,takai:2:1.0,n35t:2.1:1.2.0,ido:1:1.4.3,r43t:2.1,sa:1:3.4.1,shubun:2:1.0.2,n40t:2.0:0.3.4;n35b:3.0:3.1,n40b:1.1:4.0,katamuki:2:3.2.0,n30t:2.0:4.3.1,r30g:1.1,n50g:3.0:1.3.0,sa:2:2.3.1,r43t:3.1;n35b:3.1:2.0,takai:1:3.0,n30t:0.1:0.3.1,katamuki:0:2.1.0,sa:0:0.4.2,r43t:0.1,n50g:3.0:1.2.0,nashi:1:3.0.1"; // 過去の日の問題の印（変わったら過去の日の問題が変わった印。種類・言い方は足すだけでも変わる）
 // ---- 1. 問題の作り方（ブラウザを使わない）----
 // 南中高度の表（ゲームとは別に書いた表。data.js の答えがこれと合うかを見る）
 // 出典：国立天文台 暦計算室「暦Wiki 季節はなぜ変化するのか？」（自転軸は公転面に対して約23.4°傾く）・「暦Wiki 昼や夜の長さの季節変化」・
@@ -105,8 +105,21 @@ const FACT = { riyu: "自転軸が傾いたまま公転するから", takai: "�
   check("2か月のうちに24種類が全部出る・前の日と同じ組の日が少ない", cover.size === 24 && sameAsPrev < 20, `${cover.size}種類・前の日と同じ ${sameAsPrev}日`);
   // 過去の日の問題が変わらない（data.js を直したときの見張り。値は 2026-11-28 に作ったもの）
   // 1問目だけでなく、いくつかの日の5問と上級3問の全部（種類と言い方・選び肢の印）を見る（種類や言い方を足すと、全部の日の問題が変わるため。shigaisen-yomi #1 の CodeRabbit）
-  const snap = ["2026-11-24", "2026-11-25", "2027-01-01"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return `${P.kind}:${P.v}`; }).join(",")).join(";");
-  check("過去の日（2026-11-24・11-25・2027-01-01）の5問と上級3問が作ったときのまま（種類・言い方を足す・並べ替える・消すと変わる）", snap === PINS, snap);
+  const snap = ["2026-11-24", "2026-11-25", "2026-12-23"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return `${P.kind}:${P.v}`; }).join(",")).join(";");
+  check("過去の日（2026-11-24・11-25・2026-12-23）の5問と上級3問が作ったときのまま（種類・言い方を足す・並べ替える・消すと変わる）", snap === PINS, snap);
+  // 上級が前の日の上級と同じ種類にならない（2026-12-24 から hardPick で回して選ぶ。それまでの日は作ったときのまま。2026-12-22 に上級の4〜6割が前の日と同じ種類だったのを直した。shared-workflows incidents/2026-12-22-hard-kinds-repeat.md）
+  {
+    const FROM = Date.parse("2026-12-24"); let rep = 0, tot = 0, prevK = null; const bad2 = [], seen = new Set();
+    for (let i = -1; i < 365 * 3; i++) {
+      const d = new Date(FROM + i * 864e5).toISOString().slice(0, 10), hk = G.hardTags(d).map((t) => t.split("|")[0]), dk = G.dailyTags(d)[4].split("|")[0];
+      if (hk.length !== 3 || new Set(hk).size !== 3 || hk.includes(dk)) bad2.push(d);
+      if (i >= 0 && prevK) for (const k of hk) { tot++; if (prevK.includes(k)) rep++; }
+      if (i >= 0 && i < 60) { hk.forEach((k) => seen.add(k)); seen.add(dk); }
+      prevK = hk;
+    }
+    check("上級は前の日の上級と同じ種類が15%以下（今日のむずかしいとも別）", rep / tot <= 0.15 && bad2.length === 0, `${(100 * rep / tot).toFixed(1)}%・${bad2.slice(0, 3).join(",")}`);
+    check("上級を回して選んでも、2か月のうちにむずかしい種類が全部出る", G.kindsOf(2).every((k) => seen.has(k)), [...seen].join());
+  }
 }
 
 // ---- 2. ファイルの中身 ----
